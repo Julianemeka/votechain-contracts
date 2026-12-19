@@ -362,3 +362,104 @@ fn sec_009_network_isolation_repeated_reinit_preserves_config() {
     assert_eq!(config_after.min_duration, original_config.min_duration);
     assert_eq!(config_after.max_duration, original_config.max_duration);
 }
+
+// ── #653: zero / sentinel address rejection on all entrypoints ───────────────
+
+/// #653: The Stellar sentinel address (all-zero StrKey) must be rejected with
+/// `InvalidAddress` by every address-taking entrypoint, and no state may
+/// mutate as a result of the rejected call.
+#[test]
+fn issue_653_sentinel_address_rejected_on_all_entrypoints() {
+    let sentinel = Address::from_str(
+        &Env::default(),
+        "GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF",
+    );
+
+    // ── initialize ───────────────────────────────────────────────────────────
+    {
+        let env = Env::default();
+        env.mock_all_auths();
+        let gov_id = env.register(GovernanceContract, ());
+        let gov = GovernanceContractClient::new(&env, &gov_id);
+        let token_id = env.register(votechain_token::TokenContract, ());
+        let admin = Address::generate(&env);
+
+        let res = gov.try_initialize(
+            &sentinel, &token_id, &0_i128, &0_u64, &60_u64, &2_592_000_u64, &false, &0_u64,
+            &0_u64, &0_u32,
+        );
+        assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+        assert_eq!(gov.try_get_config(), Err(Ok(ContractError::NotInitialized)));
+
+        // Sentinel as the voting token is rejected too.
+        let res = gov.try_initialize(
+            &admin, &sentinel, &0_i128, &0_u64, &60_u64, &2_592_000_u64, &false, &0_u64, &0_u64,
+            &0_u32,
+        );
+        assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+        assert_eq!(gov.try_get_config(), Err(Ok(ContractError::NotInitialized)));
+    }
+
+    // ── create_proposal / cast_vote / execute / transfer_admin ───────────────
+    let t = setup_env();
+    let config_before = t.client.get_config().unwrap();
+    let pid = create_test_proposal(&t, &t.admin);
+    let proposal_before = t.client.get_proposal(&pid);
+    let voter = Address::generate(&t.env);
+    TokenContractClient::new(&t.env, &t.token_id).mint(&t.admin, &voter, &100);
+
+    // create_proposal with sentinel proposer.
+    let res = t.client.try_create_proposal(
+        &sentinel,
+        &soroban_sdk::String::from_str(&t.env, "Sentinel"),
+        &soroban_sdk::String::from_str(&t.env, "Sentinel proposer"),
+        &100,
+        &3600,
+    );
+    assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+    assert_eq!(t.client.get_proposal_count(), 1);
+
+    // cast_vote with sentinel voter.
+    let res = t.client.try_cast_vote(&sentinel, &pid, &Vote::Yes, &None);
+    assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+    assert!(!t.client.has_voted(&pid, &sentinel));
+    assert_eq!(t.client.get_proposal(&pid).votes_yes, proposal_before.votes_yes);
+
+    // execute with sentinel caller.
+    let res = t.client.try_execute(&sentinel, &pid);
+    assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+    assert_eq!(t.client.get_proposal(&pid).executed, proposal_before.executed);
+
+    // transfer_admin with sentinel new admin.
+    let res = t.client.try_transfer_admin(&t.admin, &sentinel);
+    assert_eq!(res, Err(Ok(ContractError::InvalidAddress)));
+    assert_eq!(t.client.get_config().unwrap().admin, config_before.admin);
+
+    // Nothing else changed either.
+    let config_after = t.client.get_config().unwrap();
+    assert_eq!(config_after.voting_token, config_before.voting_token);
+    assert_eq!(
+        config_after.min_proposal_balance,
+        config_before.min_proposal_balance
+    );
+    assert_eq!(
+        config_after.proposal_cooldown,
+        config_before.proposal_cooldown
+    );
+    assert_eq!(
+        config_after.restrict_admin_vote,
+        config_before.restrict_admin_vote
+    );
+    assert_eq!(
+        config_after.timelock_duration,
+        config_before.timelock_duration
+    );
+    assert_eq!(config_after.min_duration, config_before.min_duration);
+    assert_eq!(config_after.max_duration, config_before.max_duration);
+    assert_eq!(t.client.get_proposal_count(), 1);
+    let proposal_after = t.client.get_proposal(&pid);
+    assert_eq!(proposal_after.votes_yes, proposal_before.votes_yes);
+    assert_eq!(proposal_after.votes_no, proposal_before.votes_no);
+    assert_eq!(proposal_after.votes_abstain, proposal_before.votes_abstain);
+    assert_eq!(proposal_after.executed, proposal_before.executed);
+}

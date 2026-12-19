@@ -103,6 +103,19 @@ When a vulnerability is confirmed or an exploit is observed on a live deployment
 
 ---
 
+## Audit & Compliance
+
+### Public API Penetration Testing
+
+The public REST API is covered by a dedicated penetration test plan: [docs/security/pen-test-plan.md](docs/security/pen-test-plan.md).
+
+- **Scope:** authentication and authorisation, rate limiting, injection (SQL/NoSQL/command/template), SSRF, and CORS configuration.
+- **Tooling:** documented in the plan (automated scanners plus manual testing).
+- **Schedule:** a pre-mainnet test before any production launch, followed by recurring tests (at least annually and after significant API changes).
+- **Findings:** every finding is tracked as a GitHub Issue with a named owner, a severity rating, and a remediation deadline aligned with the [Response SLA](#response-sla). Findings that are not yet public are tracked privately via a GitHub Security Advisory until disclosure.
+
+---
+
 ## Bug Bounty
 
 This project **does not currently operate a paid bug bounty program**.

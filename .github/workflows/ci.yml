@@ -127,6 +127,72 @@ jobs:
             echo "All public contract functions have a test."
           fi
 
+  sast:
+    name: SAST (Semgrep, baseline diff)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          fetch-depth: 0
+      - name: Install Semgrep
+        run: pip install --upgrade semgrep
+      - name: Run Semgrep against committed baseline
+        # Only findings that are NOT present in the committed baseline
+        # (.semgrep-baseline.json) fail the job. Pre-existing findings are
+        # triaged in docs/security/sast-baseline-triage.md.
+        run: |
+          set -o pipefail
+          semgrep scan \
+            --config auto \
+            --json \
+            --output semgrep-current.json \
+            --exclude target \
+            --exclude node_modules \
+            --exclude .git \
+            --metrics=off || true
+
+          if [ ! -f .semgrep-baseline.json ]; then
+            echo "::error::Missing committed baseline .semgrep-baseline.json"
+            exit 1
+          fi
+
+          python3 - <<'PY'
+          import json, sys
+
+          def load(path):
+              with open(path) as fh:
+                  data = json.load(fh)
+              results = data.get("results", data if isinstance(data, list) else [])
+              keys = set()
+              for r in results:
+                  keys.add((
+                      r.get("check_id", ""),
+                      r.get("path", ""),
+                      (r.get("start") or {}).get("line", 0),
+                  ))
+              return keys
+
+          baseline = load(".semgrep-baseline.json")
+          current = load("semgrep-current.json")
+          new = sorted(current - baseline)
+
+          if new:
+              print("New SAST findings not in baseline:")
+              for check_id, path, line in new:
+                  print(f"  {path}:{line} {check_id}")
+                  print(f"::error file={path},line={line}::New SAST finding {check_id}")
+              sys.exit(1)
+
+          print(f"No new SAST findings ({len(current)} current, {len(baseline)} baselined).")
+          PY
+      - name: Upload Semgrep report
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: semgrep-report
+          path: semgrep-current.json
+          if-no-files-found: warn
+
   deny:
     name: Cargo Deny (bans & advisories)
     runs-on: ubuntu-latest
