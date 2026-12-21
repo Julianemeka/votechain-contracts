@@ -7,6 +7,7 @@ This guide explains how to configure GitHub branch protection on the `main` bran
 Branch protection rules help maintain code quality and security by:
 - Requiring pull request reviews before merging
 - Requiring passing CI/CD checks (Build & Test, Build WASM)
+- Requiring CODEOWNERS review for contract and infrastructure changes (`contracts/`, `infra/terraform/`)
 - Preventing force pushes and deletions
 - Dismissing stale reviews when new commits are pushed
 - Enforcing protection rules for repository administrators
@@ -33,9 +34,10 @@ chmod +x scripts/setup-branch-protection.sh
    - `Build & Test` - Ensures all tests pass
    - `Build WASM` - Ensures WASM compilation succeeds
 3. Requires at least 1 pull request review before merge
-4. Dismisses stale reviews when new commits are pushed
-5. Prevents force pushes and branch deletion
-6. Enforces protection rules for repository administrators
+4. Requires review from code owners (`require_code_owner_reviews: true`), so PRs touching `contracts/` or `infra/terraform/` need approval from the owners listed in `.github/CODEOWNERS`
+5. Dismisses stale reviews when new commits are pushed
+6. Prevents force pushes and branch deletion
+7. Enforces protection rules for repository administrators
 
 ## Manual Setup (via GitHub Web UI)
 
@@ -53,7 +55,7 @@ If you prefer to configure manually:
 ✅ **Require a pull request before merging**
 - Required approvals: `1`
 - Dismiss stale pull request approvals when new commits are pushed: ✓
-- Require review from code owners: (optional)
+- Require review from code owners: ✓ (required — see CODEOWNERS section below)
 
 ✅ **Require status checks to pass before merging**
 - Required checks:
@@ -70,6 +72,25 @@ If you prefer to configure manually:
 ✅ **Include administrators**
 - ✓ Enforce all the above rules for administrators
 
+## CODEOWNERS Review for Contract and Infrastructure Changes
+
+`.github/CODEOWNERS` assigns owners to the sensitive paths in this repository:
+
+- `contracts/` — smart contract source, tests, and interfaces
+- `infra/terraform/` — Terraform modules and environment configuration
+
+Because branch protection enables **Require review from code owners**, any pull request that modifies a file matching one of these patterns must be approved by at least one owner of that path before it can be merged. This ensures a contract change cannot merge without owner approval.
+
+### How a PR without owner review is blocked
+
+1. A contributor opens a PR that touches `contracts/` (or `infra/terraform/`).
+2. GitHub automatically requests review from the CODEOWNERS for the touched paths.
+3. The PR shows the required review as pending, and the merge button stays disabled.
+4. Even if another reviewer approves, the PR remains blocked until an owner of the touched path approves.
+5. If the owner requests changes or a new commit is pushed, the approval is dismissed and must be re-obtained.
+
+To confirm the rule is active, check that `require_code_owner_reviews` is `true` in the branch protection output (see Verification below).
+
 ## Verification
 
 To verify the configuration is correct:
@@ -84,10 +105,16 @@ gh api repos/:owner/:repo/branches/main/protection
 
 Expected output should show:
 - `required_status_checks` with `contexts` including Build & Test and Build WASM
-- `required_pull_request_reviews` with `required_approving_review_count: 1`
+- `required_pull_request_reviews` with `required_approving_review_count: 1` and `require_code_owner_reviews: true`
 - `enforce_admins: true`
 - `allow_force_pushes: false`
 - `allow_deletions: false`
+
+You can also verify that CODEOWNERS covers the sensitive paths:
+
+```bash
+grep -E '^(contracts/|infra/terraform/)' .github/CODEOWNERS
+```
 
 ## API Alternative
 
@@ -106,7 +133,7 @@ gh api \
   "required_pull_request_reviews": {
     "dismissal_restrictions": {},
     "dismiss_stale_reviews": true,
-    "require_code_owner_reviews": false,
+    "require_code_owner_reviews": true,
     "required_approving_review_count": 1
   },
   "enforce_admins": true,
@@ -133,6 +160,12 @@ EOF
 - The branch must exist (usually not an issue for main)
 - Try creating rules via the GitHub web UI if CLI fails
 - Check `gh --version` is at least 2.0.0
+
+### PR touching contracts/ is not blocked
+- Confirm `require_code_owner_reviews` is `true` in the branch protection settings
+- Confirm `.github/CODEOWNERS` exists on the base branch and lists owners for `contracts/` and `infra/terraform/`
+- Note that CODEOWNERS patterns are matched against the base branch, so changes to CODEOWNERS only take effect after they are merged
+- Verify the owner listed is a user or team with write access to the repository
 
 ## Rollback
 
