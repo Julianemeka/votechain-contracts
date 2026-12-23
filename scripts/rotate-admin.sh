@@ -23,6 +23,9 @@
 #   REVOKE_ONCHAIN=1, submits the on-chain revocation so old JWT/API keys
 #   derived from it fail after the grace period. Run it from the SEC-006
 #   runbook's "Revocation" step; see docs/runbooks for the full procedure.
+#
+# Non-interactive / CI mode: set ROTATE_ADMIN_ASSUME_YES=1 to bypass the
+# interactive confirmation prompts.
 set -euo pipefail
 
 NETWORK="${NETWORK:-testnet}"
@@ -32,7 +35,6 @@ WINDOW_SECS="${2:-0}"   # 0 = contract default (48h)
 GRACE_SECS="${GRACE_SECS:-172800}"   # documented grace period before revocation (48h)
 REVOCATION_LEDGER="${REVOCATION_LEDGER:-.secrets-revocations.log}"
 REVOKE_ONCHAIN="${REVOKE_ONCHAIN:-0}"
-=======
 
 die() { echo "Error: $*" >&2; exit 1; }
 
@@ -79,6 +81,11 @@ check_funded() {
 
 confirm() {
   local prompt="$1" expected="$2" answer
+  # Non-interactive / CI mode: set ROTATE_ADMIN_ASSUME_YES=1 to skip the prompt.
+  if [[ "${ROTATE_ADMIN_ASSUME_YES:-}" == "1" ]]; then
+    echo "$prompt<assumed yes via ROTATE_ADMIN_ASSUME_YES>"
+    return 0
+  fi
   read -r -p "$prompt" answer
   [[ "$answer" == "$expected" ]] || die "confirmation mismatch — aborting"
 }
