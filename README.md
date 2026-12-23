@@ -106,19 +106,26 @@ flowchart LR
     Prometheus -->|scrape /metrics| Backend
     Grafana -->|query metrics| Prometheus
 
-    Web -.->|target vote flow| Wallet
-    Wallet -.->|signed transaction| Horizon
-    Horizon -.->|invoke| Governance
-    Governance -.->|read voting balance| Token
+    Web -->|vote request| Wallet
+    Wallet -->|signed transaction| Horizon
+    Horizon -->|invoke cast_vote| Governance
+    Governance -->|read voting balance| Token
+    Governance -->|contract events| Horizon
+    Horizon -->|events| Indexer
+    Indexer -->|invalidate proposal cache| Backend
+    Web -->|proposal and vote queries| Backend
 
     classDef vote fill:#fff2cc,stroke:#b7791f,stroke-width:2px;
     class Wallet,Governance,Token vote;
 ```
 
-The dotted vote path shows the intended on-chain transaction flow. The current
-frontend signs a placeholder XDR with Freighter but does not yet submit it to
-Stellar; the diagram does not imply that voting is end-to-end live. The indexer
-REST API is part of the indexer process and serves queries from PostgreSQL.
+The vote path is live end-to-end: the frontend builds the vote transaction,
+Freighter signs it, and the signed transaction is submitted to Stellar, which
+invokes `cast_vote` on the governance contract. The governance contract reads
+the voter's balance from the token contract, and the resulting contract events
+are picked up by the indexer, persisted to PostgreSQL, and surfaced through the
+backend API. The indexer REST API is part of the indexer process and serves
+queries from PostgreSQL.
 
 The following diagram zooms in on the Soroban contracts and their relationship
 to the Stellar network.
