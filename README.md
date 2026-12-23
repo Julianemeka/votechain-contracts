@@ -259,6 +259,13 @@ To upgrade to a new pinned version:
 
 ### Installation & Testing
 
+> **New contributor?** Follow the full step-by-step onboarding guide in
+> [docs/GETTING_STARTED.md](docs/GETTING_STARTED.md) — it walks you from a fresh
+> clone to a running local stack (contracts, Docker services, frontend, and
+> indexer) with copy-paste commands and the expected output for every step.
+
+Minimal clone-to-running-stack path:
+
 ```bash
 # Clone the repository
 git clone https://github.com/veracindarella/votechain-contracts.git
@@ -267,11 +274,26 @@ cd votechain-contracts
 # Add WASM target
 rustup target add wasm32-unknown-unknown
 
+# Start the local stack (Stellar node, backend, Redis, indexer) in the background
+docker compose up -d
+
+# Build the contract WASM binaries
+make build
+
+# Run the frontend dev server (http://localhost:5173)
+cd frontend && npm install && npm run dev
+
+# Run the indexer (in a separate terminal, from the repo root)
+docker compose logs -f indexer
+```
+
+For the complete walkthrough — including expected output at each step, running
+tests, deploying to the local node, and troubleshooting — see
+[docs/GETTING_STARTED.md](docs/GETTING_STARTED.md).
+
+```bash
 # Run tests
 make test
-
-# Build WASM binaries
-make build
 
 # View generated documentation
 cargo doc --no-deps --open
